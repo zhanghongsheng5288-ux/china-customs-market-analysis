@@ -12,6 +12,11 @@ from pathlib import Path
 from unicodedata import east_asian_width
 from urllib.parse import urlsplit
 
+if __package__:
+    from .customs_input import configure_console
+else:
+    from customs_input import configure_console
+
 try:
     import xlsxwriter
 except ModuleNotFoundError as error:
@@ -61,7 +66,7 @@ class Sheet:
     def fmt(self, **style):
         key = tuple(sorted(style.items()))
         if key not in self.formats:
-            base = dict(font_name="Helvetica Neue", font_size=10, font_color=INK, valign="vcenter")
+            base = dict(font_name="Arial", font_size=10, font_color=INK, valign="vcenter")
             self.formats[key] = self.book.add_format({**base, **style})
         return self.formats[key]
 
@@ -88,7 +93,7 @@ class Sheet:
         usable = max(width - 12, 10)
         lines = sum(max(1, math.ceil(sum(15 if east_asian_width(c) in "WFA" else 8 for c in line)
                                      * font_size / (10 * usable))) for line in text.split("\n"))
-        return max(19, math.ceil(17 * lines * font_size / 10) + 3)
+        return max(20, math.ceil(18 * lines * font_size / 10) + 4)
 
     def fit(self, row, text, width, font_size=10):
         self.height(row, self.text_height(text, width, font_size))
@@ -856,15 +861,24 @@ class Report:
 
 def read_json(path):
     content = path.read_bytes()
-    try:
-        text = content.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        # Some editors save the brief in the same encoding as the customs CSVs.
-        text = content.decode("gb18030")
+    if content.startswith((b"\xff\xfe", b"\xfe\xff")):
+        text = content.decode("utf-16")
+    else:
+        try:
+            text = content.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = None
+        # A BOM-less UTF-16 JSON starts with ASCII, even with leading whitespace.
+        # It may decode as UTF-8 with embedded NULs, or fail on the first Chinese value.
+        if b"\x00" in content[:2]:
+            text = content.decode("utf-16-be" if content[0] == 0 else "utf-16-le")
+        elif text is None:
+            text = content.decode("gb18030")
     return json.loads(text, parse_float=Decimal)
 
 
 def main():
+    configure_console()
     parser = argparse.ArgumentParser(description="将海关汇总与分析说明导出为 Excel。")
     parser.add_argument("analysis", type=Path, help="海关数据汇总 JSON")
     parser.add_argument("brief", type=Path, help="市场和来源说明 JSON")
@@ -873,9 +887,10 @@ def main():
     if args.output.suffix != ".xlsx":
         parser.error("成品文件名需以 .xlsx 结尾。")
     try:
-        data = read_json(args.analysis)
-        brief = read_json(args.brief)
-        report = Report(data, brief)
+        report = Report(read_json(args.analysis), read_json(args.brief))
+    except (KeyError, ValueError, OSError) as error:
+        parser.exit(1, f"导出失败：{error}\n")
+    try:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(dir=args.output.parent, prefix=".customs-", suffix=".xlsx", delete=False) as temp:
             draft = Path(temp.name)
@@ -885,6 +900,9 @@ def main():
         finally:
             draft.unlink(missing_ok=True)
     except (KeyError, ValueError, OSError, xlsxwriter.exceptions.XlsxWriterException) as error:
+        if isinstance(error, PermissionError) or getattr(error, "winerror", None) == 32:
+            parser.exit(1, f"导出失败：目标文件〈{args.output}〉正在被 WPS 或 Excel 打开占用（或当前目录无写入权限）。"
+                           "请先关闭该表格窗口再重新生成，或换一个新文件名。\n")
         parser.exit(1, f"导出失败：{error}\n")
     print(args.output.resolve())
 

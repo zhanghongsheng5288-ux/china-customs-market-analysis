@@ -4,14 +4,16 @@
 import argparse
 import csv
 import json
+import os
+import tempfile
 from collections import defaultdict
 from decimal import Decimal, getcontext
 from pathlib import Path
 
 if __package__:
-    from .customs_input import format_month, parse_month, read_exports
+    from .customs_input import configure_console, csv_path, format_month, parse_month, read_exports
 else:
-    from customs_input import format_month, parse_month, read_exports
+    from customs_input import configure_console, csv_path, format_month, parse_month, read_exports
 
 
 getcontext().prec = 50
@@ -365,9 +367,24 @@ def encode_json(value):
     return json.dumps(value, ensure_ascii=False, allow_nan=False)
 
 
+def write_json(output, text):
+    output.parent.mkdir(parents=True, exist_ok=True)
+    temp = tempfile.NamedTemporaryFile(dir=output.parent, prefix=".customs-", delete=False,
+                                       mode="w", encoding="utf-8", newline="\n")
+    try:
+        with temp:
+            temp.write(text + "\n")
+        os.replace(temp.name, output)
+    finally:
+        Path(temp.name).unlink(missing_ok=True)
+
+
 def main():
+    configure_console()
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("csv_files", type=Path, nargs="+")
+    parser.add_argument("csv_files", type=csv_path, nargs="+")
+    parser.add_argument("-o", "--output", type=Path, metavar="JSON文件",
+                        help="直接将分析结果以 UTF-8 写入指定 JSON 文件（推荐在 Windows PowerShell 使用，避免 > 重定向编码问题）")
     parser.add_argument("--market", action="append", default=[], help="按贸易伙伴名称或代码筛选排名，可重复")
     parser.add_argument("--monthly", action="store_true", help="附每个编码的月度汇总，用于生成分月 Excel")
     parser.add_argument("--period", action="append", default=[], metavar="文件名=时间段",
@@ -377,9 +394,19 @@ def main():
     try:
         trades, metadata = read_exports(args.csv_files, args.period, args.currency)
         result = analyze(trades, metadata, {s.strip() for s in args.market}, args.monthly)
-        print(encode_json(result))
+        text = encode_json(result)
     except (OSError, UnicodeError, ValueError, csv.Error) as error:
         parser.exit(2, f"海关原表校验失败：{error}\n")
+    if args.output is None:
+        print(text)
+        return
+    try:
+        target = args.output.resolve()
+        if any(target == source.resolve() for source in args.csv_files):
+            parser.error("JSON 输出路径不能与海关原表相同。")
+        write_json(args.output, text)
+    except OSError as error:
+        parser.exit(2, f"分析结果写入失败：{error}\n")
 
 
 if __name__ == "__main__":

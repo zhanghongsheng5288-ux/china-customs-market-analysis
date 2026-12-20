@@ -4,6 +4,8 @@ import csv
 import hashlib
 import io
 import re
+import sys
+from contextlib import suppress
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -15,6 +17,18 @@ REQUIRED_COLUMNS = (
 )
 TOTAL_NAMES = {"合计", "总计", "全部", "世界", "全球"}
 MISSING = {"", "-", "—", "?", "--"}
+
+
+def configure_console():
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            with suppress(OSError, ValueError):
+                stream.reconfigure(encoding="utf-8", errors="replace")
+
+
+def csv_path(value):
+    # Accept PowerShell-style relative paths even when replaying a command on macOS.
+    return Path(str(value).replace("\\", "/"))
 
 
 @dataclass
@@ -138,11 +152,12 @@ def _period_options(paths, options):
         key, sep, value = option.rpartition("=")
         if not sep or not key.strip():
             raise ValueError('请用 --period "文件名.csv=2025" 指定统计时间')
-        target = Path(key.strip())
+        target = csv_path(key.strip())
         if key.strip() == target.name:
             matches = {p for p in paths if p.name == target.name}
         else:
-            matches = {p for p in paths if p.absolute() == target.absolute()}
+            resolved = target.resolve()
+            matches = {p for p in paths if p.resolve() == resolved}
         if len(matches) != 1:
             raise ValueError(f"--period 中的 {key} 未匹配到唯一的原表，请核对后使用输入文件的路径")
         path = matches.pop()
@@ -201,10 +216,13 @@ def _amount_column(name, fields, requested, warnings):
 
 
 def _reader(raw, name):
-    try:
-        decoded = raw.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        decoded = raw.decode("gb18030")
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        decoded = raw.decode("utf-16")
+    else:
+        try:
+            decoded = raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            decoded = raw.decode("gb18030")
     reader = csv.DictReader(io.StringIO(decoded, newline=""), strict=True)
     reader.fieldnames = [n.strip() for n in reader.fieldnames or []]
     fields = [n for n in reader.fieldnames if n]
