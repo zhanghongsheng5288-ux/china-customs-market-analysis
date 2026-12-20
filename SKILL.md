@@ -3,7 +3,7 @@ name: china-customs-market-analysis
 description: 用中国海关进出口数据筛选市场、核查国家或查找国内货源省份线索。只有产品名时查 8 位海关编码，在可见浏览器代填查询、交真人验证后导齐四份分月原表。已有 CSV 时先核对覆盖期，再分析分月、年度、季度或区间数据，按商品和贸易伙伴核算金额、数量、均价、同比、环比，生成六页中文 Excel。
 ---
 
-# 海关数据与市场初筛 v2.1
+# 海关数据与市场初筛 v2.2
 
 先回答学员三个问题。这个品类是否值得继续查，先查哪些国家，下一步具体查什么。用简短中文，先给结论，再用可对照的数字说明。原表保留原样，在工作目录另存分析结果。
 
@@ -31,19 +31,21 @@ description: 用中国海关进出口数据筛选市场、核查国家或查找�
 1. 找海外市场默认出口、美元、全部贸易伙伴，只勾「商品 + 贸易伙伴」，不勾注册地或贸易方式。按需求改进口或人民币，各年保持一致。勾选「分月展示」，每次查一个自然年。当年查到最新已发布月，切换到前三个完整年度时逐年重设并核对 `YYYY 1 -- 12`。
 2. 点「查询」，只有普通的「查询时间较长，是否继续」可自动点「确定」。验证放行后核对年月、方向、币制、编码和总记录数。达到 10,000 行必须拆半年或按季重查，禁止用截断表算排名。
 3. 点「导出数据」，在「确认导出？」弹窗点「确定」。每次下载完成，立即核对最新 `数据导出*.csv` 的表头、编码集合、起止月份和条数，按 `中国海关出口原表_YYYY年MM-MM月_<编码>.csv` 复制到任务目录，进口改用「进口」。核对副本后才点「返回设置」。
-4. 逐年确认四份分月原表齐全。拆段时按年份核对各段，确保无缺月、重叠或截断，再运行 `scripts/analyze_customs.py --monthly`，编写 `brief.json`，用 `scripts/write_report.py` 生成并验收六页 Excel。
+4. 逐年确认四份分月原表齐全。拆段时按年份核对各段，确保无缺月、重叠或截断，再运行 `scripts/analyze_customs.py --monthly -o analysis.json`，编写 `brief.json`，用 `scripts/write_report.py` 生成并验收六页 Excel。
 
 ## 先确认手里的表能算什么
 
 1. 从对话、导出条件、文件名和列名核实具体产品、进出口方向、币种和贸易伙伴范围。只问确实缺少且会影响结果的内容。只给了几个市场，就按实际范围写，不能默认全球。海关出口额反映中国发往该市场的金额，当地全部需求、利润和成交机会还要另查。
 2. 核对 8 位编码和官方品名。若一个编码覆盖多种货，首页写明「大类参考」，逐个编码出榜。不能把门窗和其他铝结构体加成某一款门的业绩。报关归类要结合产品规格核实。
-3. CSV 支持 UTF-8、GB18030。保留商品编码、商品名称、贸易伙伴编码、贸易伙伴名称、第一数量、第一计量单位和美元或人民币金额列。可带注册地、贸易方式和关区。若给的是工作簿，先核对表头、合计行与明细，再另存一份同口径 CSV，保留编码前导零、币种、单位及缺失值。
+3. CSV 支持 UTF-8、GB18030 和带 BOM 的 UTF-16。保留商品编码、商品名称、贸易伙伴编码、贸易伙伴名称、第一数量、第一计量单位和美元或人民币金额列。可带注册地、贸易方式和关区。若给的是工作簿，先核对表头、合计行与明细，再另存一份同口径 CSV，保留编码前导零、币种、单位及缺失值。
 4. 有「数据年月」列就走分月模式。没有就走区间模式。两种表分开跑。不同方向、币种和不同查询范围也要分开。文件名或表内标明进出口冲突时先核对，避免把进货和出货相加。
 5. 只含「商品 + 注册地」的省份补充表单独核对，缺少贸易伙伴列，不能传给国家分析脚本。已有同时含贸易伙伴和注册地的明细仍可正常分析。
 
 ## 运行分析
 
 以下命令在 Skill 目录执行。Python 3.9+，分析脚本只用标准库，导出 Excel 时用同一个 Python 安装 XlsxWriter。实际运行可把输入、输出改为工作目录中的路径，路径有空格时用引号。
+
+macOS / Linux 一般用 `python3`，Windows 一般用 `python` 或 `py -3`。推荐用 `-o` 直接写出 UTF-8 文件，Windows PowerShell 与 macOS 终端的参数一致，可避免 `>` 重定向产生编码差异。不带 `-o` 时仍输出到标准输出。
 
 ```sh
 python3 -m pip install -r requirements.txt
@@ -52,7 +54,7 @@ python3 -m pip install -r requirements.txt
 ### 分月模式
 
 ```sh
-python3 -B scripts/analyze_customs.py --monthly "2023.csv" "2024.csv" "2025.csv" "2026.csv" > analysis.json
+python3 -B scripts/analyze_customs.py --monthly "2023.csv" "2024.csv" "2025.csv" "2026.csv" -o analysis.json
 ```
 
 - 输出 `granularity: "monthly"`。生成 Excel 要加 `--monthly`，它会附上各编码逐月汇总。只看 JSON 时可省略。
@@ -65,8 +67,8 @@ python3 -B scripts/analyze_customs.py --monthly "2023.csv" "2024.csv" "2025.csv"
 以下示例用于学员已有的未勾选「分月展示」的旧表，缺年时须满足上面的旧表例外。新导表必须勾选「分月展示」。区间模式输出 `granularity: "period"`，每个商品和市场有 `periods`，生成 Excel 无需 `--monthly`。
 
 ```sh
-python3 -B scripts/analyze_customs.py "24年1月-12月.csv" "25年1月-12月.csv" "26年1月-8月.csv" > analysis.json
-python3 -B scripts/analyze_customs.py "24年全年.csv" "25年全年.csv" "26年第一季度.csv" "26年第二季度.csv" "26年第三季度.csv" > analysis.json
+python3 -B scripts/analyze_customs.py "24年1月-12月.csv" "25年1月-12月.csv" "26年1月-8月.csv" -o analysis.json
+python3 -B scripts/analyze_customs.py "24年全年.csv" "25年全年.csv" "26年第一季度.csv" "26年第二季度.csv" "26年第三季度.csv" -o analysis.json
 ```
 
 以上各条是独立示例，一次选一条。两位年份 20 到 39 对应 2020 到 2039。文件名也可写成 2024.csv、2024年01-12月.csv、26年1-8月份.csv、2026Q1.csv 或 2026-Q1.csv。
@@ -74,8 +76,8 @@ python3 -B scripts/analyze_customs.py "24年全年.csv" "25年全年.csv" "26年
 文件名看不出时间，只问学员这张表当时查的起止年月。确认后用可重复的 `--period "文件名或路径=统计期"`，不用重下。文件同名时写输入路径。手动指定优先于文件名。
 
 ```sh
-python3 -B scripts/analyze_customs.py "数据导出-2.csv" --period "数据导出-2.csv=2025" > analysis.json
-python3 -B scripts/analyze_customs.py "表一.csv" "表二.csv" --period "表一.csv=2025-01..2025-12" --period "表二.csv=2026-01..2026-08" > analysis.json
+python3 -B scripts/analyze_customs.py "数据导出-2.csv" --period "数据导出-2.csv=2025" -o analysis.json
+python3 -B scripts/analyze_customs.py "表一.csv" "表二.csv" --period "表一.csv=2025-01..2025-12" --period "表二.csv=2026-01..2026-08" -o analysis.json
 ```
 
 | 可以填写的统计期 | 实际范围 |

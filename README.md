@@ -1,4 +1,4 @@
-# 中国海关数据分析 · 外贸选市场 v2.1
+# 中国海关数据分析 · 外贸选市场 v2.2
 
 拿到中国海关导出的 CSV，先看哪个市场买得多，再看增长靠的是数量还是每单位金额。生成的 Excel 保留每个贸易伙伴的明细，方便回到原表核查。
 
@@ -6,22 +6,30 @@
 
 ## 30 秒跑通一份示例
 
-在解压后的 `china-customs-market-analysis` 文件夹打开终端。需要 Python 3.9 或更高版本。首次安装依赖的时间取决于网络。以下命令适用于 macOS、Linux 和 Windows 的 WSL。
+在解压后的 `china-customs-market-analysis` 文件夹打开终端。需要 Python 3.9 或更高版本。首次安装依赖的时间取决于网络。推荐用 `-o` 直接写出 UTF-8 文件，Windows PowerShell 与 macOS 终端的参数一致，可避免 `>` 重定向产生编码差异。不带 `-o` 时仍输出到标准输出。
+
+### macOS / Linux（终端 bash / zsh）
 
 ```sh
 python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install -r requirements.txt
-```
-
-环境就绪后，运行这两行。第二行成功后，在当前文件夹打开 **示例报告.xlsx**。
-
-```sh
-python -B scripts/analyze_customs.py --monthly examples/sample_monthly_2025_2026.csv > sample_analysis.json
+python -B scripts/analyze_customs.py --monthly examples/sample_monthly_2025_2026.csv -o sample_analysis.json
 python -B scripts/write_report.py sample_analysis.json examples/sample_brief.json 示例报告.xlsx
 ```
 
-试着核对两处数字。样例中，2026 年 1–9 月对澳大利亚出口 **21,600 美元**，在三个市场中排第一。三个季度各自比上年同期增加 **10%、20%、30%**。同一个月的广东、山东两条记录虽然金额相同，仍要相加。样本仅供演示，不代表真实行情。
+### Windows（PowerShell）
+
+如果第一行提示找不到 `python`，改用 `py -3 -m venv .venv`。后面直接调用虚拟环境里的 Python，无需激活或修改执行策略。
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python -m pip install -r requirements.txt
+.\.venv\Scripts\python -B scripts/analyze_customs.py --monthly examples/sample_monthly_2025_2026.csv -o sample_analysis.json
+.\.venv\Scripts\python -B scripts/write_report.py sample_analysis.json examples/sample_brief.json 示例报告.xlsx
+```
+
+运行成功后，在当前文件夹打开 **示例报告.xlsx**。试着核对两处数字。样例中，2026 年 1–9 月对澳大利亚出口 **21,600 美元**，在三个市场中排第一。三个季度各自比上年同期增加 **10%、20%、30%**。同一个月的广东、山东两条记录虽然金额相同，仍要相加。样本仅供演示，不代表真实行情。
 
 ## 海关网怎么导表
 
@@ -59,18 +67,18 @@ python -B scripts/write_report.py sample_analysis.json examples/sample_brief.jso
 
 ## 换成自己的原表
 
-上面的两年合成样本仅用于试跑。换成实际文件时，每个路径单独加引号，按原表类型选择命令。
+上面的两年合成样本仅用于试跑。换成实际文件时，每个路径单独加引号，按原表类型选择命令。macOS / Linux 在刚才激活的环境里运行，Windows 把下列各行开头的 `python` 换成 `.\.venv\Scripts\python`。
 
 **有「数据年月」列**时，加上 `--monthly` 把每月汇总带到 Excel。
 
 ```sh
-python -B scripts/analyze_customs.py --monthly "出口2023.csv" "出口2024.csv" "出口2025.csv" "出口2026.csv" > analysis.json
+python -B scripts/analyze_customs.py --monthly "出口2023.csv" "出口2024.csv" "出口2025.csv" "出口2026.csv" -o analysis.json
 ```
 
 **已有旧表没有「数据年月」列**时，脚本可识别「24年全年」「26年第一季度」「26年1-8月份」等文件名。下面演示的是学员明确不再补导时怎样读取旧表。时间看不出来，核实原查询范围后用 `--period` 指定即可。
 
 ```sh
-python -B scripts/analyze_customs.py "24年全年.csv" "数据导出.csv" "26年1-8月份.csv" --period "数据导出.csv=2025" > analysis.json
+python -B scripts/analyze_customs.py "24年全年.csv" "数据导出.csv" "26年1-8月份.csv" --period "数据导出.csv=2025" -o analysis.json
 ```
 
 - 各区间要分开。已用 1–8 月合计时，不要再放入同一年的第一季度。年度总额无法拆成四个季度。
@@ -104,6 +112,8 @@ python -B scripts/write_report.py analysis.json brief.json 市场分析.xlsx
 
 可跳过这一步，直接用上面的脚本。想让 AI 助手代跑，在**发布包内能看到 `SKILL.md` 的目录**打开终端，选下表对应的一行命令安装到当前用户。每个目录下会新建 `china-customs-market-analysis`。如果目标已存在，命令会直接停止，避免覆盖旧版。工具名链接到对应的技能目录说明。
 
+### macOS / Linux（bash / zsh）一行安装命令
+
 **Codex Desktop / CLI** 用户可直接用表中的命令安装到 `~/.codex/skills/`。如果本机的 Codex 使用 `~/.agents/skills/`，把命令中的 `$HOME/.codex/skills/` 换成 `$HOME/.agents/skills/` 即可。两个目录选一个安装。
 
 | 工具 | 用户目录 | 一行安装命令（bash / zsh） |
@@ -114,6 +124,19 @@ python -B scripts/write_report.py analysis.json brief.json 市场分析.xlsx
 | [Claude Code](https://code.claude.com/docs/en/skills) | `~/.claude/skills/` | `d="$HOME/.claude/skills/china-customs-market-analysis" && test ! -e "$d" && mkdir -p "$d" && cp -R SKILL.md requirements.txt scripts references examples README.md LICENSE "$d/"` |
 | [OpenCode](https://opencode.ai/docs/skills/) | `~/.config/opencode/skills/` | `d="$HOME/.config/opencode/skills/china-customs-market-analysis" && test ! -e "$d" && mkdir -p "$d" && cp -R SKILL.md requirements.txt scripts references examples README.md LICENSE "$d/"` |
 | [Gemini CLI](https://geminicli.com/docs/cli/skills/) | `~/.gemini/skills/` | `d="$HOME/.gemini/skills/china-customs-market-analysis" && test ! -e "$d" && mkdir -p "$d" && cp -R SKILL.md requirements.txt scripts references examples README.md LICENSE "$d/"` |
+
+### Windows（PowerShell）一行安装命令
+
+如果 Codex 使用 `.agents\skills`，把命令中的 `$HOME\.codex\skills` 换成 `$HOME\.agents\skills` 即可。两个目录选一个安装。
+
+| 工具 | 一行安装命令（PowerShell） |
+| --- | --- |
+| Codex | `$d="$HOME\.codex\skills\china-customs-market-analysis"; if (Test-Path $d) { throw "目录已存在：$d" }; New-Item -ItemType Directory -Force $d \| Out-Null; Copy-Item -Recurse SKILL.md,requirements.txt,scripts,references,examples,README.md,LICENSE $d` |
+| Antigravity | `$d="$HOME\.gemini\config\skills\china-customs-market-analysis"; if (Test-Path $d) { throw "目录已存在：$d" }; New-Item -ItemType Directory -Force $d \| Out-Null; Copy-Item -Recurse SKILL.md,requirements.txt,scripts,references,examples,README.md,LICENSE $d` |
+| Cursor | `$d="$HOME\.cursor\skills\china-customs-market-analysis"; if (Test-Path $d) { throw "目录已存在：$d" }; New-Item -ItemType Directory -Force $d \| Out-Null; Copy-Item -Recurse SKILL.md,requirements.txt,scripts,references,examples,README.md,LICENSE $d` |
+| Claude Code | `$d="$HOME\.claude\skills\china-customs-market-analysis"; if (Test-Path $d) { throw "目录已存在：$d" }; New-Item -ItemType Directory -Force $d \| Out-Null; Copy-Item -Recurse SKILL.md,requirements.txt,scripts,references,examples,README.md,LICENSE $d` |
+| OpenCode | `$d="$HOME\.config\opencode\skills\china-customs-market-analysis"; if (Test-Path $d) { throw "目录已存在：$d" }; New-Item -ItemType Directory -Force $d \| Out-Null; Copy-Item -Recurse SKILL.md,requirements.txt,scripts,references,examples,README.md,LICENSE $d` |
+| Gemini CLI | `$d="$HOME\.gemini\skills\china-customs-market-analysis"; if (Test-Path $d) { throw "目录已存在：$d" }; New-Item -ItemType Directory -Force $d \| Out-Null; Copy-Item -Recurse SKILL.md,requirements.txt,scripts,references,examples,README.md,LICENSE $d` |
 
 目录按本地运行的工具列出，远程会话要核实对应环境。复制后重新打开会话，让助手使用已安装 `requirements.txt` 的 Python 环境。原表和报告放到自己的工作目录，避免跟着技能包一起分享。可复制这段话并按实际情况修改。
 
