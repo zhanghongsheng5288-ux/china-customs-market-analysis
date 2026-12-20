@@ -1,0 +1,104 @@
+name: Cross-platform reports
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+        python-version: ["3.9", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt openpyxl
+      - name: Run public tests
+        run: python -B -m unittest discover -s tests -v
+
+      - name: Windows PowerShell 5.1 demo, UTF-16 and safe installation
+        if: matrix.os == 'windows-latest' && matrix.python-version == '3.12'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -m venv .venv
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\.venv\Scripts\python -m pip install -r requirements.txt
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\.venv\Scripts\python -B scripts/analyze_customs.py --monthly examples/sample_monthly_2025_2026.csv -o sample_analysis.json
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\.venv\Scripts\python -B scripts/write_report.py sample_analysis.json examples/sample_brief.json 示例报告_windows.xlsx
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+          Get-Content -Raw -Encoding UTF8 sample_analysis.json | Out-File -Encoding unicode analysis_utf16.json
+          Get-Content -Raw -Encoding UTF8 examples/sample_brief.json | Out-File -Encoding unicode brief_utf16.json
+          .\.venv\Scripts\python -B scripts/write_report.py analysis_utf16.json brief_utf16.json utf16.xlsx
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B -c "import openpyxl; assert len(openpyxl.load_workbook('utf16.xlsx').sheetnames) == 6"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+          $tempHome = Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString())
+          New-Item -ItemType Directory -Path $tempHome | Out-Null
+          Set-Variable HOME $tempHome -Force
+          if ($HOME -ne $tempHome) { throw 'Unexpected HOME' }
+          $install = {
+            $d="$HOME\.codex\skills\china-customs-market-analysis"; if (Test-Path $d) { throw "目录已存在：$d" }; New-Item -ItemType Directory -Force $d | Out-Null; Copy-Item -Recurse SKILL.md,requirements.txt,scripts,references,examples,README.md,LICENSE $d
+          }
+          & $install
+          $dest = "$HOME\.codex\skills\china-customs-market-analysis"
+          if (@(Get-ChildItem $dest -Recurse -File -Force).Count -ne 11) { throw 'Incomplete installation' }
+          Set-Content "$dest\SKILL.md" 'keep'
+          try {
+            & $install
+            throw 'Duplicate installation succeeded'
+          } catch {
+            if ($_.Exception.Message -ne "目录已存在：$dest") { throw }
+          }
+          if ((Get-Content "$dest\SKILL.md") -ne 'keep') { throw 'Existing file overwritten' }
+
+      - name: macOS terminal demo and safe installation
+        if: matrix.os == 'macos-latest' && matrix.python-version == '3.12'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv .venv
+          . .venv/bin/activate
+          python -m pip install -r requirements.txt
+          python -B scripts/analyze_customs.py --monthly examples/sample_monthly_2025_2026.csv -o sample_analysis.json
+          python -B scripts/write_report.py sample_analysis.json examples/sample_brief.json 示例报告_macos.xlsx
+
+          HOME="$(mktemp -d)"
+          export HOME
+          install_skill() {
+            d="$HOME/.codex/skills/china-customs-market-analysis" && test ! -e "$d" && mkdir -p "$d" && cp -R SKILL.md requirements.txt scripts references examples README.md LICENSE "$d/"
+          }
+          install_skill
+          test "$(find "$d" -type f | wc -l)" -eq 11
+          echo keep > "$d/SKILL.md"
+          if install_skill; then exit 1; fi
+          test "$(cat "$d/SKILL.md")" = keep
+
+      - name: Upload sample report
+        if: matrix.python-version == '3.12'
+        uses: actions/upload-artifact@v4
+        with:
+          name: report-${{ matrix.os }}
+          path: ${{ matrix.os == 'windows-latest' && '示例报告_windows.xlsx' || '示例报告_macos.xlsx' }}
+          if-no-files-found: error
