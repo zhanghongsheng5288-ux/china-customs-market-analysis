@@ -13,6 +13,9 @@ permissions:
 jobs:
   test:
     runs-on: ${{ matrix.os }}
+    env:
+      # Let YAML decode the Chinese text outside the BOM-less PowerShell 5.1 script.
+      REPORT_PREFIX: "\u793A\u4F8B\u62A5\u544A"
     strategy:
       fail-fast: false
       matrix:
@@ -36,42 +39,61 @@ jobs:
       - name: Windows PowerShell 5.1 demo, UTF-16 and safe installation
         if: matrix.os == 'windows-latest' && matrix.python-version == '3.12'
         shell: powershell
+        env:
+          EXISTS_PREFIX: "\u76EE\u5F55\u5DF2\u5B58\u5728\uFF1A"
         run: |
           $ErrorActionPreference = 'Stop'
+          if ($PSVersionTable.PSVersion.ToString(2) -ne '5.1') { throw 'Expected Windows PowerShell 5.1' }
           python -m venv .venv
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           .\.venv\Scripts\python -m pip install -r requirements.txt
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           .\.venv\Scripts\python -B scripts/analyze_customs.py --monthly examples/sample_monthly_2025_2026.csv -o sample_analysis.json
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          .\.venv\Scripts\python -B scripts/write_report.py sample_analysis.json examples/sample_brief.json 示例报告_windows.xlsx
+          $report = $env:REPORT_PREFIX + '_windows.xlsx'
+          .\.venv\Scripts\python -B scripts/write_report.py sample_analysis.json examples/sample_brief.json $report
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
           Get-Content -Raw -Encoding UTF8 sample_analysis.json | Out-File -Encoding unicode analysis_utf16.json
           Get-Content -Raw -Encoding UTF8 examples/sample_brief.json | Out-File -Encoding unicode brief_utf16.json
+          foreach ($file in 'analysis_utf16.json', 'brief_utf16.json') {
+            $bom = Get-Content -LiteralPath $file -Encoding Byte -TotalCount 2
+            if ($bom[0] -ne 0xFF -or $bom[1] -ne 0xFE) { throw "Missing UTF-16 LE BOM in $file" }
+          }
           .\.venv\Scripts\python -B scripts/write_report.py analysis_utf16.json brief_utf16.json utf16.xlsx
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python -B -c "import openpyxl; assert len(openpyxl.load_workbook('utf16.xlsx').sheetnames) == 6"
+          python -B -c "import openpyxl, sys; pages = openpyxl.load_workbook('utf16.xlsx').sheetnames; assert len(pages) == 6 and pages == openpyxl.load_workbook(sys.argv[1]).sheetnames" $report
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
+          $readme = [System.IO.File]::ReadAllText('README.md', [System.Text.Encoding]::UTF8)
+          $commands = [regex]::Matches($readme, '(?m)^\| Codex \| `([^`\r\n]+)` \|\r?$')
+          if ($commands.Count -ne 1) { throw 'Expected one Codex PowerShell command in README.md' }
+          $command = $commands[0].Groups[1].Value.Replace('\|', '|')
+
+          $childScript = @'
+          $ErrorActionPreference = 'Stop'
           $tempHome = Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString())
           New-Item -ItemType Directory -Path $tempHome | Out-Null
+          $env:HOME = $tempHome
           Set-Variable HOME $tempHome -Force
           if ($HOME -ne $tempHome) { throw 'Unexpected HOME' }
-          $install = {
-            $d="$HOME\.codex\skills\china-customs-market-analysis"; if (Test-Path $d) { throw "目录已存在：$d" }; New-Item -ItemType Directory -Force $d | Out-Null; Copy-Item -Recurse SKILL.md,requirements.txt,scripts,references,examples,README.md,LICENSE $d
-          }
+          $install = { __README_COMMAND__ }
           & $install
           $dest = "$HOME\.codex\skills\china-customs-market-analysis"
           if (@(Get-ChildItem $dest -Recurse -File -Force).Count -ne 11) { throw 'Incomplete installation' }
-          Set-Content "$dest\SKILL.md" 'keep'
+          Set-Content "$dest\SKILL.md" 'keep' -NoNewline -Encoding Ascii
           try {
             & $install
             throw 'Duplicate installation succeeded'
           } catch {
-            if ($_.Exception.Message -ne "目录已存在：$dest") { throw }
+            if ($_.Exception.Message -cne ($env:EXISTS_PREFIX + $dest)) { throw }
           }
-          if ((Get-Content "$dest\SKILL.md") -ne 'keep') { throw 'Existing file overwritten' }
+          if ((Get-Content "$dest\SKILL.md" -Raw) -cne 'keep') { throw 'Existing file overwritten' }
+          '@
+          $childScript = $childScript.Replace('__README_COMMAND__', $command)
+          $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($childScript))
+          powershell.exe -NoProfile -NonInteractive -EncodedCommand $encoded
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
       - name: macOS terminal demo and safe installation
         if: matrix.os == 'macos-latest' && matrix.python-version == '3.12'
@@ -82,7 +104,7 @@ jobs:
           . .venv/bin/activate
           python -m pip install -r requirements.txt
           python -B scripts/analyze_customs.py --monthly examples/sample_monthly_2025_2026.csv -o sample_analysis.json
-          python -B scripts/write_report.py sample_analysis.json examples/sample_brief.json 示例报告_macos.xlsx
+          python -B scripts/write_report.py sample_analysis.json examples/sample_brief.json "${REPORT_PREFIX}_macos.xlsx"
 
           HOME="$(mktemp -d)"
           export HOME
@@ -100,5 +122,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: report-${{ matrix.os }}
-          path: ${{ matrix.os == 'windows-latest' && '示例报告_windows.xlsx' || '示例报告_macos.xlsx' }}
+          path: ${{ matrix.os == 'windows-latest' && '*_windows.xlsx' || '*_macos.xlsx' }}
           if-no-files-found: error
